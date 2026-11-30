@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotor de antena RCA</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#222;background:#f4f4f4}
+header{background:#333;color:#fff;text-align:center;padding:.9rem}
+h1{margin:0;font-size:1.3rem}
+main{max-width:520px;margin:0 auto;padding:1rem}
+.card{background:#fff;border:1px solid #ddd;border-radius:10px;padding:1rem;margin-bottom:1rem}
+h2{font-size:1rem;margin:0 0 .7rem}
+.estado{font-size:.95rem;line-height:1.6}
+.punto{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;background:#999;margin-right:.4rem}
+.punto.on{background:#2e7d32}.punto.off{background:#c62828}.punto.busy{background:#e0a800}
+.fila{display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap;margin:.5rem 0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem}
+button{font:inherit;font-weight:600;border:1px solid #888;border-radius:8px;background:#fafafa;padding:.8rem .6rem;min-width:4.5rem;cursor:pointer}
+button:active{background:#e6e6e6}
+button:disabled{opacity:.45;cursor:default}
+button.giro{min-width:7rem}
+.sostener{border-top:1px solid #e3e3e3;margin-top:.9rem;padding-top:.8rem}
+.sostener h3{font-size:.95rem;margin:0 0 .6rem}
+.par{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+button.sost{padding:1.2rem .6rem;font-size:1.05rem;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+button.sost.activo{background:#333;color:#fff;border-color:#333}
+.nota{font-size:.88rem;color:#555;margin:.55rem 0 0;text-align:center;min-height:1.3em}
+label{font-size:.95rem}
+select{font:inherit;padding:.35rem;border:1px solid #aaa;border-radius:6px;margin-left:.3rem}
+#msg{min-height:2.6em;font-size:.95rem;margin:.6rem 0 0}
+#msg.error{color:#b42318}
+ul{margin:0;padding-left:1.1rem;font-size:.88rem;color:#444}
+footer{text-align:center;font-size:.85rem;color:#666;padding:.5rem 0 1rem}
+</style>
+</head>
+<body>
+<header><h1>Rotor de antena RCA VH226E</h1></header>
+<main>
+
+<section class="card">
+<h2>Estado</h2>
+<div class="estado" role="status" aria-live="polite">
+<div><span id="punto" class="punto"></span><span id="nodo">Consultando…</span></div>
+<div>Enlace A–B: <b id="enlace">–</b></div>
+<div>Señal de B en A: <b id="rpd">–</b></div>
+<div>Latidos perdidos: <b id="perdidas">–</b></div>
+<div>Reintentos promedio: <b id="reint">–</b></div>
+</div>
+</section>
+
+<section class="card">
+<h2>Giro</h2>
+<label for="dur">Duración del giro:</label>
+<select id="dur">
+<option value="0">Un pulso</option>
+<option value="0.5">0,5 s</option>
+<option value="1" selected>1 s</option>
+<option value="2">2 s</option>
+<option value="3">3 s</option>
+<option value="5">5 s</option>
+<option value="10">10 s</option>
+<option value="20">20 s</option>
+<option value="30">30 s</option>
+</select>
+<div class="fila">
+<button class="giro" data-c="CCW">◀ CCW</button>
+<button class="giro" data-c="CW">CW ▶</button>
+</div>
+<div class="fila">
+<button data-c="INITIAL">INITIAL</button>
+<button data-c="MEMORY">MEMORY</button>
+</div>
+<div class="sostener">
+<h3>Giro sostenido</h3>
+<div class="par">
+<button class="sost" data-s="CCW" aria-label="Girar a la izquierda mientras se mantiene presionado">◀◀ Izquierda</button>
+<button class="sost" data-s="CW" aria-label="Girar a la derecha mientras se mantiene presionado">Derecha ▶▶</button>
+</div>
+<p class="nota" id="nota" role="status" aria-live="polite">Mantenga presionado para girar; suelte para detener.</p>
+</div>
+</section>
+
+<section class="card">
+<h2>Posiciones memorizadas</h2>
+<div class="grid">
+<button data-c="PRESET_A">A</button><button data-c="PRESET_B">B</button>
+<button data-c="PRESET_C">C</button><button data-c="PRESET_D">D</button>
+<button data-c="PRESET_E">E</button><button data-c="PRESET_F">F</button>
+<button data-c="PRESET_G">G</button><button data-c="PRESET_H">H</button>
+<button data-c="PRESET_I">I</button><button data-c="PRESET_J">J</button>
+<button data-c="PRESET_U">U</button><button data-c="PRESET_L">L</button>
+</div>
+<p id="msg" role="status" aria-live="polite">Conectando con el Pico A…</p>
+</section>
+
+<section class="card">
+<h2>Registro</h2>
+<ul id="registro"><li>Sin órdenes todavía</li></ul>
+</section>
+
+</main>
+<footer>Comunicaciones Digitales – Ingeniería en Telecomunicaciones UMNG</footer>
+<noscript>Active JavaScript para controlar el rotor.</noscript>
+<script>
+'use strict';
+const POLL_MS = 1500, TIMEOUT_MS = 5000;
+const SENAL_MS = 250, SENAL_TIMEOUT_MS = 900;   // senal "sigo presionando"
+const NOTA = 'Mantenga presionado para girar; suelte para detener.';
+const $ = id => document.getElementById(id);
+const botones = Array.from(document.querySelectorAll('button[data-c]'));
+const sostBtns = Array.from(document.querySelectorAll('button[data-s]'));
+let enviando = false, ultimo = null, timer = null;
+let sost = null;   // giro sostenido en curso: {cmd, btn, seq, soltado, timer, enVuelo}
+
+function mensaje(texto, error = false) {
+  $('msg').textContent = texto;
+  $('msg').className = error ? 'error' : '';
+}
+
+function habilitar() {
+  const libre = !enviando && !sost && ultimo && ultimo.b && !ultimo.ocupado;
+  botones.forEach(b => b.disabled = !libre);
+  // El boton que se esta manteniendo nunca se deshabilita: perderia el toque.
+  sostBtns.forEach(b => b.disabled = sost ? b !== sost.btn : !libre);
+}
+
+async function pedir(url, method, espera = TIMEOUT_MS) {
+  const control = new AbortController();
+  const t = setTimeout(() => control.abort(), espera);
+  try {
+    const r = await fetch(url, {method, cache: 'no-store', signal: control.signal});
+    return await r.json();
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+function pintar(e) {
+  ultimo = e;
+  const punto = $('punto');
+  if (!e.b) {
+    punto.className = 'punto off';
+    $('nodo').textContent = 'Nodo B fuera de línea';
+  } else if (e.sostenido) {
+    punto.className = 'punto busy';
+    $('nodo').textContent = 'Nodo B girando ' + nombre(e.sostenido);
+  } else if (e.ocupado) {
+    punto.className = 'punto busy';
+    $('nodo').textContent = 'Nodo B ejecutando una orden';
+  } else {
+    punto.className = 'punto on';
+    const s = e.latido_ms === null ? '' : ' · último latido hace ' + (e.latido_ms / 1000).toFixed(1) + ' s';
+    $('nodo').textContent = 'Nodo B en línea' + s;
+  }
+  $('enlace').textContent = e.enlace;
+  $('rpd').textContent = e.rpd === null ? '–' : (e.rpd ? 'fuerte (> −64 dBm)' : 'débil (< −64 dBm)');
+  $('perdidas').textContent = e.perdidas === null ? '–' : e.perdidas + ' %';
+  $('reint').textContent = e.reintentos === null ? '–' : e.reintentos + ' de 15';
+  const lista = $('registro');
+  lista.replaceChildren();
+  (e.registro.length ? e.registro : ['Sin órdenes todavía']).forEach(t => {
+    const li = document.createElement('li');
+    li.textContent = t;
+    lista.appendChild(li);
+  });
+  habilitar();
+}
+
+async function consultar() {
+  clearTimeout(timer);
+  try {
+    pintar(await pedir('/estado', 'GET'));
+    if ($('msg').textContent.startsWith('Conectando') || $('msg').textContent.startsWith('Sin conexión')) {
+      mensaje('Listo.');
+    }
+  } catch (err) {
+    ultimo = null;
+    habilitar();
+    $('punto').className = 'punto';
+    $('nodo').textContent = 'Sin conexión con el Pico A';
+    mensaje('Sin conexión con el Pico A. Verifique que el celular sigue en la red ROTOR-RCA.', true);
+  } finally {
+    timer = setTimeout(consultar, POLL_MS);
+  }
+}
+
+async function orden(comando) {
+  if (enviando) return;
+  enviando = true;
+  habilitar();
+  const giro = comando === 'CW' || comando === 'CCW';
+  const s = giro ? $('dur').value : '0';
+  mensaje('Enviando ' + comando + (giro && s !== '0' ? ' (' + s + ' s)' : '') + '…');
+  try {
+    const r = await pedir('/cmd?c=' + comando + '&s=' + s, 'POST');
+    mensaje(r.msg, !r.ok);
+  } catch (err) {
+    mensaje('El Pico A no respondió a la orden.', true);
+  } finally {
+    enviando = false;
+    consultar();
+  }
+}
+
+// ---------- Giro sostenido ----------
+function nombre(cmd) {
+  return cmd === 'CW' ? 'a la derecha' : 'a la izquierda';
+}
+
+function terminarLocal(nota = NOTA) {
+  if (!sost) return;
+  clearInterval(sost.timer);
+  sost.btn.classList.remove('activo');
+  sost = null;
+  $('nota').textContent = nota;
+  habilitar();
+}
+
+async function iniciarSostenido(btn) {
+  if (sost || enviando || btn.disabled) return;
+  const cmd = btn.dataset.s;
+  sost = {cmd, btn, seq: null, soltado: false, timer: null, enVuelo: false};
+  btn.classList.add('activo');
+  habilitar();
+  $('nota').textContent = 'Iniciando giro ' + nombre(cmd) + '…';
+  try {
+    const r = await pedir('/sostener?c=' + cmd, 'POST');
+    if (!sost) return;
+    if (!r.ok) {
+      mensaje(r.msg, true);
+      terminarLocal(r.msg);
+      return;
+    }
+    sost.seq = r.seq;
+    if (sost.soltado) {          // se solto antes de que llegara la respuesta
+      await soltarSostenido();
+      return;
+    }
+    $('nota').textContent = 'Girando ' + nombre(cmd) + '… suelte para detener';
+    mensaje(r.msg);
+    sost.timer = setInterval(senal, SENAL_MS);
+  } catch (err) {
+    mensaje('El Pico A no respondió.', true);
+    terminarLocal('Sin respuesta del Pico A. ' + NOTA);
+  }
+}
+
+async function senal() {
+  if (!sost || sost.seq === null || sost.enVuelo) return;
+  sost.enVuelo = true;
+  try {
+    const r = await pedir('/seguir?n=' + sost.seq, 'POST', SENAL_TIMEOUT_MS);
+    if (!r.ok && sost) {
+      mensaje(r.msg + '. Vuelva a presionar para seguir girando.', true);
+      terminarLocal('El giro se detuvo. ' + NOTA);
+    }
+  } catch (err) {
+    // Una senal perdida no es grave: si se pierden varias, A y B detienen el giro solos.
+  } finally {
+    if (sost) sost.enVuelo = false;
+  }
+}
+
+async function soltarSostenido() {
+  if (!sost) return;
+  if (sost.seq === null) {       // todavia no llega la respuesta de inicio
+    sost.soltado = true;
+    return;
+  }
+  const seq = sost.seq;
+  enviando = true;               // bloquea los demas botones hasta que A confirme
+  terminarLocal('Deteniendo…');
+  try {
+    const r = await pedir('/soltar?n=' + seq, 'POST');
+    mensaje(r.msg, !r.ok);
+    $('nota').textContent = NOTA;
+  } catch (err) {
+    mensaje('No se pudo avisar al Pico A: el giro se detiene solo en 1 s.', true);
+    $('nota').textContent = NOTA;
+  } finally {
+    enviando = false;
+    consultar();
+  }
+}
+
+sostBtns.forEach(b => {
+  b.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    try { b.setPointerCapture(e.pointerId); } catch (err) {}
+    iniciarSostenido(b);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(tipo =>
+    b.addEventListener(tipo, () => { if (sost && sost.btn === b) soltarSostenido(); }));
+  b.addEventListener('contextmenu', e => e.preventDefault());   // pulsacion larga en el celular
+  b.addEventListener('keydown', e => {
+    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); iniciarSostenido(b); }
+  });
+  b.addEventListener('keyup', e => {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (sost && sost.btn === b) soltarSostenido(); }
+  });
+});
+// Si se bloquea la pantalla o se cambia de aplicacion, se suelta el giro.
+document.addEventListener('visibilitychange', () => { if (document.hidden) soltarSostenido(); });
+window.addEventListener('blur', () => soltarSostenido());
+
+botones.forEach(b => b.addEventListener('click', () => orden(b.dataset.c)));
+consultar();
+</script>
+</body>
+</html>
