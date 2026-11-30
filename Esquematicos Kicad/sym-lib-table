@@ -1,0 +1,3 @@
+(sym_lib_table
+  (lib (name "rotor_rca")(type "KiCad")(uri "${KIPRJMOD}/rotor_rca.kicad_sym")(options "")(descr "Simbolos del proyecto Rotor RCA"))
+)
